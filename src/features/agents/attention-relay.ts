@@ -379,6 +379,7 @@ export async function publishChanges(
   io: Readonly<{ send: RevisionSender; read: SnapshotRead }>,
   set: AttentionSet,
   changes: readonly AttentionEdit[],
+  removed?: (slug: string, revision: string) => Promise<void>,
 ): Promise<Replaced> {
   const replaced = new Map<
     string,
@@ -391,7 +392,12 @@ export async function publishChanges(
   let current = set;
   for (const change of changes) {
     const prior = current.heads[change.slug];
-    const head = await publishChange(io, current, change);
+    const head = await publishChange(
+      io,
+      current,
+      change,
+      removed && ((revision) => removed(change.slug, revision)),
+    );
     replaced.set(change.slug, { prior: prior?.id, head: head?.id });
     const { [change.slug]: _, ...heads } = current.heads;
     current = {
@@ -545,6 +551,7 @@ export async function publishChange(
   io: Readonly<{ send: RevisionSender; read: SnapshotRead }>,
   set: AttentionSet,
   change: Readonly<{ slug: string; value: AttentionValue | null }>,
+  removed?: (revision: string) => Promise<void>,
 ): Promise<RelayHead | null> {
   const { slug, value } = change;
   // It can't check what a record it skipped holds, so only a removal may
@@ -599,7 +606,10 @@ export async function publishChange(
       }),
       head.id,
     );
-    if (sent.status === "accepted") return null;
+    if (sent.status === "accepted") {
+      await removed?.(sent.id);
+      return null;
+    }
     if (sent.refusal === "conflict") throw changed();
     throw new Error(`${slug} was not removed: ${sent.message}`);
   }
