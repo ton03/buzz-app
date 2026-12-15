@@ -181,7 +181,7 @@ export type RunnerHandleHost = {
   remembered(key: AgentKey, slug: string, body: string | null): void;
   /** What each of the agent's watches spent over the last week. */
   spend?(key: AgentKey, signal: AbortSignal): Promise<AttentionSpend>;
-  recentAttention?(key: AgentKey): readonly AttentionActivity[];
+  recentAttention?(key: AgentKey): Promise<readonly AttentionActivity[]>;
 };
 
 /** Runner wake-queue inspection and cancellation exposed through AgentAttention. */
@@ -320,7 +320,11 @@ function createRunnerAttention(
       watches: (filter: WatchFilter = {}) =>
         watchSummaries(record(), filter, seconds()),
       ...(host.recentAttention && {
-        recentActivity: () => host.recentAttention?.(key) ?? [],
+        recentActivity: async () => {
+          const result = (await host.recentAttention?.(key)) ?? [];
+          lifetime.throwIfAborted();
+          return result;
+        },
       }),
       ...(host.spend && {
         spend: () =>
